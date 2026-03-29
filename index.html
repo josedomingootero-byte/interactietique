@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Actividades para eXeLearning - Lienzo Ampliado</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* --- ESTILOS DE LA ACTIVIDAD --- */
+        .drop-zone-active { transform: translate(-50%, -50%) scale(1.4); border-color: #4f46e5; background-color: rgba(79, 70, 229, 0.3); }
+        .pulse-animation { animation: pulse-ring 2s infinite; }
+        @keyframes pulse-ring {
+            0% { transform: translate(-50%, -50%) scale(0.85); box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.6); }
+            70% { transform: translate(-50%, -50%) scale(1.15); box-shadow: 0 0 0 15px rgba(79, 70, 229, 0); }
+            100% { transform: translate(-50%, -50%) scale(0.85); box-shadow: 0 0 0 0 rgba(79, 70, 229, 0); }
+        }
+        .dragging { opacity: 0.4; transform: scale(0.9); }
+        img { -webkit-user-drag: none; }
+        .success-pop { animation: success-pop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        @keyframes success-pop { 0% { transform: scale(0.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        .error-shake { animation: shake 0.4s ease-in-out; }
+        @keyframes shake {
+            0%, 100% { transform: translate(-50%, -50%) translateX(0); }
+            25% { transform: translate(-50%, -50%) translateX(-5px); }
+            75% { transform: translate(-50%, -50%) translateX(5px); }
+        }
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+
+        /* Ajuste para maximizar el área de la imagen */
+        .main-canvas {
+            height: calc(100vh - 2rem);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 font-sans text-slate-900 min-h-screen overflow-hidden">
+
+    <!-- DATA INJECTOR (Incrusta los datos para eXeLearning) -->
+    <script id="activity-data" type="application/json">
+        {} 
+    </script>
+
+    <div id="app" class="flex flex-col md:flex-row h-screen">
+        
+        <!-- Panel Lateral (Configuración) -->
+        <aside id="sidebar" class="w-full md:w-80 lg:w-96 bg-white border-r border-slate-200 flex flex-col shadow-2xl z-20 hidden">
+            <div id="sidebar-header" class="p-5 bg-slate-800 text-white transition-colors duration-500">
+                <div class="flex items-center gap-3">
+                    <div class="p-2 bg-white/10 rounded-xl">
+                        <i id="header-icon" data-lucide="settings" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h2 id="header-title" class="text-lg font-black leading-none">Editor Docente</h2>
+                        <p id="header-subtitle" class="text-[9px] text-slate-400 uppercase mt-1 font-bold tracking-widest">Configuración iDevice</p>
+                    </div>
+                </div>
+            </div>
+
+            <div id="sidebar-content" class="flex-1 overflow-y-auto p-5 space-y-5">
+                <!-- Modo Configuración -->
+                <div id="setup-panel" class="space-y-5">
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">1. Banco de Palabras</label>
+                        <div class="flex gap-2">
+                            <input type="text" id="concept-input" placeholder="Escriba aquí..." class="flex-1 px-3 py-2.5 border-2 border-slate-100 rounded-xl focus:border-indigo-500 outline-none text-sm font-medium transition-all">
+                            <button id="add-concept-btn" class="bg-indigo-600 text-white p-2.5 rounded-xl hover:bg-indigo-700 shadow-md"><i data-lucide="plus" class="w-5 h-5"></i></button>
+                        </div>
+                        <div id="concept-bank-list" class="flex flex-wrap gap-2 pt-1"></div>
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-100 space-y-2">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">2. Ubicar en Imagen</label>
+                        <p class="text-[11px] text-slate-500 leading-snug bg-blue-50 p-3 rounded-xl border border-blue-100">Seleccione una palabra arriba y haga clic en la imagen central para posicionar el marcador.</p>
+                        <div id="placed-labels-list" class="space-y-1.5 max-h-40 overflow-y-auto pr-1"></div>
+                    </div>
+                </div>
+
+                <!-- Modo Estudiante -->
+                <div id="play-panel" class="space-y-5 hidden">
+                    <div class="bg-indigo-50 p-4 rounded-2xl border border-indigo-100">
+                        <p class="text-xs font-semibold text-indigo-800 leading-relaxed italic">Instrucción: Arrastre las etiquetas a los círculos parpadeantes en el diagrama.</p>
+                    </div>
+                    <div class="space-y-2">
+                        <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Etiquetas Disponibles</span>
+                        <div id="draggable-items" class="flex flex-wrap gap-2"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-5 border-t border-slate-100 bg-slate-50 space-y-2.5">
+                <div id="setup-actions" class="space-y-2">
+                    <button id="export-btn" class="w-full bg-slate-900 text-white py-3.5 rounded-xl font-black text-xs uppercase shadow-lg flex items-center justify-center gap-2 hover:bg-black transition-colors">
+                        <i data-lucide="code" class="w-4 h-4"></i> Generar Código eXe
+                    </button>
+                    <button id="new-activity-btn" class="w-full bg-white border border-slate-200 text-red-500 py-2.5 rounded-xl font-bold text-xs hover:bg-red-50 transition-all flex items-center justify-center gap-2">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i> Nueva Actividad
+                    </button>
+                </div>
+                
+                <button id="restart-btn" class="w-full bg-white border border-slate-200 text-slate-600 py-3 rounded-xl font-bold text-xs hidden flex items-center justify-center gap-2 hover:bg-slate-50 transition-all">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Reiniciar Intentos
+                </button>
+            </div>
+        </aside>
+
+        <!-- Área de Trabajo Principal (Lienzo Ampliado) -->
+        <main class="flex-1 relative flex flex-col items-center justify-center p-2 md:p-4 overflow-hidden">
+            
+            <!-- HUD de Progreso Estudiante -->
+            <div id="game-hud" class="absolute top-4 left-1/2 -translate-x-1/2 z-10 w-full max-w-xl px-4 hidden">
+                <div class="bg-white/90 backdrop-blur-md rounded-2xl shadow-xl p-3.5 flex items-center justify-between border border-white">
+                    <div class="flex items-center gap-4 flex-1">
+                        <div class="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden border">
+                            <div id="progress-fill" class="h-full bg-indigo-500 w-0 transition-all duration-500"></div>
+                        </div>
+                        <span id="progress-val" class="text-xs font-black text-slate-700 min-w-[35px]">0%</span>
+                    </div>
+                    <div class="ml-6 pl-6 border-l border-slate-200 text-right">
+                        <div class="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Aciertos</div>
+                        <div class="text-xl font-black text-indigo-600 mt-0.5"><span id="score-val">0</span> / <span id="total-val">0</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pantalla Bienvenida (Docente) -->
+            <div id="welcome-screen" class="absolute inset-0 z-30 flex items-center justify-center bg-white p-6">
+                <div class="max-w-md w-full text-center space-y-6 animate-in fade-in duration-500">
+                    <div class="w-16 h-16 bg-indigo-600 rounded-2xl flex items-center justify-center mx-auto text-white shadow-xl rotate-3"><i data-lucide="image" class="w-8 h-8"></i></div>
+                    <div class="space-y-2">
+                        <h1 class="text-3xl font-black text-slate-900 leading-tight">Configuración de Actividad</h1>
+                        <p class="text-slate-500 font-medium text-sm px-4">Suba la imagen base para el ejercicio de etiquetado.</p>
+                    </div>
+                    <label class="block cursor-pointer group">
+                        <div class="bg-indigo-600 text-white py-4 px-8 rounded-xl font-black text-base group-hover:bg-indigo-700 transition-all shadow-xl active:scale-95">
+                            Seleccionar Imagen
+                        </div>
+                        <input type="file" id="image-input" accept="image/*" class="hidden"/>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Contenedor del Lienzo (Maximizado) -->
+            <div id="viewport" class="relative w-full h-full flex items-center justify-center hidden">
+                <div id="img-wrapper" class="relative inline-block bg-white p-1 rounded-2xl shadow-2xl border-2 border-white max-w-[95%] max-h-[90%] overflow-hidden">
+                    <img id="display-img" src="" class="block w-full max-h-[88vh] object-contain rounded-xl pointer-events-none select-none">
+                    <div id="drop-layer" class="absolute inset-1 z-10"></div>
+                </div>
+            </div>
+
+            <!-- Modal Éxito -->
+            <div id="modal-success" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/95 backdrop-blur-xl p-6 hidden">
+                <div class="bg-white rounded-[40px] p-10 max-w-sm w-full text-center shadow-2xl success-pop">
+                    <div class="w-16 h-16 bg-green-500 text-white rounded-full flex items-center justify-center mx-auto mb-5 shadow-lg"><i data-lucide="check" class="w-8 h-8"></i></div>
+                    <h2 class="text-2xl font-black text-slate-900">¡Reto Completado!</h2>
+                    <p class="text-slate-500 font-medium text-sm mt-2">Has ubicado todas las etiquetas correctamente.</p>
+                    <button id="final-restart-btn" class="mt-8 w-full bg-indigo-600 text-white py-3.5 rounded-xl font-black hover:scale-105 transition-all">Reiniciar Ejercicio</button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal Exportación Código -->
+    <div id="modal-export" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/90 p-4 hidden">
+        <div class="bg-white rounded-[24px] p-6 max-w-2xl w-full space-y-4 animate-in zoom-in duration-300">
+            <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
+                <i data-lucide="code" class="text-indigo-600"></i> Código para eXeLearning
+            </h2>
+            <p class="text-[11px] text-slate-500 leading-relaxed">Instrucciones: Copie este código y péguelo en la pestaña "HTML" o "Fuente" de su iDevice en eXeLearning. El estudiante verá solo la actividad interactiva.</p>
+            <textarea id="export-code" class="w-full h-64 p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-[9px] focus:outline-none overflow-y-auto" readonly></textarea>
+            <div class="flex gap-3">
+                <button id="copy-btn" class="flex-1 bg-indigo-600 text-white py-3 rounded-xl font-bold hover:bg-indigo-700 transition-colors">Copiar Código</button>
+                <button onclick="document.getElementById('modal-export').classList.add('hidden')" class="flex-1 bg-slate-100 py-3 rounded-xl font-bold hover:bg-slate-200 text-slate-600">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const state = {
+            mode: 'author',
+            image: null,
+            conceptBank: [],
+            selectedIdx: null,
+            labels: [],
+            score: 0
+        };
+
+        const els = {
+            imageInput: document.getElementById('image-input'),
+            welcomeScreen: document.getElementById('welcome-screen'),
+            sidebar: document.getElementById('sidebar'),
+            viewport: document.getElementById('viewport'),
+            displayImg: document.getElementById('display-img'),
+            dropLayer: document.getElementById('drop-layer'),
+            conceptInput: document.getElementById('concept-input'),
+            addConceptBtn: document.getElementById('add-concept-btn'),
+            conceptBankList: document.getElementById('concept-bank-list'),
+            placedLabelsList: document.getElementById('placed-labels-list'),
+            exportBtn: document.getElementById('export-btn'),
+            newActivityBtn: document.getElementById('new-activity-btn'),
+            restartBtn: document.getElementById('restart-btn'),
+            setupPanel: document.getElementById('setup-panel'),
+            playPanel: document.getElementById('play-panel'),
+            draggableItems: document.getElementById('draggable-items'),
+            gameHud: document.getElementById('game-hud'),
+            scoreVal: document.getElementById('score-val'),
+            totalVal: document.getElementById('total-val'),
+            progressFill: document.getElementById('progress-fill'),
+            progressVal: document.getElementById('progress-val'),
+            modalSuccess: document.getElementById('modal-success'),
+            modalExport: document.getElementById('modal-export'),
+            exportCode: document.getElementById('export-code'),
+            copyBtn: document.getElementById('copy-btn'),
+            finalRestartBtn: document.getElementById('final-restart-btn')
+        };
+
+        // --- INICIO ---
+        window.onload = () => {
+            const rawData = document.getElementById('activity-data').textContent;
+            try {
+                const config = JSON.parse(rawData);
+                if (config.image && config.labels) {
+                    state.image = config.image;
+                    state.labels = config.labels;
+                    state.mode = 'student';
+                    els.displayImg.src = state.image;
+                    els.welcomeScreen.classList.add('hidden');
+                    els.sidebar.classList.remove('hidden');
+                    els.viewport.classList.remove('hidden');
+                    render();
+                }
+            } catch (e) {
+                lucide.createIcons();
+            }
+        };
+
+        // --- CARGAR IMAGEN ---
+        els.imageInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                state.image = ev.target.result;
+                els.displayImg.src = state.image;
+                els.welcomeScreen.classList.add('hidden');
+                els.sidebar.classList.remove('hidden');
+                els.viewport.classList.remove('hidden');
+                render();
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // --- RESET EDITOR ---
+        els.newActivityBtn.addEventListener('click', () => {
+            if (confirm("¿Borrar configuración actual y subir nueva imagen?")) {
+                state.image = null; state.conceptBank = []; state.labels = []; state.selectedIdx = null;
+                els.imageInput.value = "";
+                els.welcomeScreen.classList.remove('hidden');
+                els.sidebar.classList.add('hidden');
+                els.viewport.classList.add('hidden');
+                render();
+            }
+        });
+
+        // --- CONCEPTOS ---
+        els.addConceptBtn.addEventListener('click', () => {
+            const val = els.conceptInput.value.trim();
+            if(val) { state.conceptBank.push(val); els.conceptInput.value = ''; render(); }
+        });
+
+        // --- UBICACIÓN ---
+        els.dropLayer.addEventListener('click', (e) => {
+            if (state.mode !== 'author' || state.selectedIdx === null) return;
+            const rect = els.dropLayer.getBoundingClientRect();
+            state.labels.push({
+                id: Date.now(),
+                text: state.conceptBank[state.selectedIdx],
+                x: ((e.clientX - rect.left) / rect.width) * 100,
+                y: ((e.clientY - rect.top) / rect.height) * 100,
+                placed: false
+            });
+            render();
+        });
+
+        // --- JUEGO ---
+        function onDrop(e, target) {
+            e.preventDefault();
+            const text = e.dataTransfer.getData('text/plain');
+            if (text.toLowerCase() === target.text.toLowerCase()) {
+                target.placed = true;
+                state.score++;
+                render();
+                if (state.score === state.labels.length) {
+                    setTimeout(() => els.modalSuccess.classList.remove('hidden'), 300);
+                }
+            } else {
+                const el = e.currentTarget;
+                el.classList.add('bg-red-500', 'error-shake');
+                setTimeout(() => el.classList.remove('bg-red-500', 'error-shake'), 600);
+            }
+        }
+
+        // --- EXPORTACIÓN ---
+        els.exportBtn.addEventListener('click', () => {
+            const data = JSON.stringify({ image: state.image, labels: state.labels });
+            const fullHtml = document.documentElement.outerHTML.replace(
+                /<script id="activity-data" type="application\/json">[\s\S]*?<\/script>/,
+                `<script id="activity-data" type="application/json">${data}<\/script>`
+            );
+            els.exportCode.value = fullHtml;
+            els.modalExport.classList.remove('hidden');
+        });
+
+        els.copyBtn.addEventListener('click', () => {
+            els.exportCode.select();
+            document.execCommand('copy');
+            els.copyBtn.innerText = "¡Código Copiado!";
+            setTimeout(() => els.copyBtn.innerText = "Copiar Código", 2000);
+        });
+
+        // --- RENDERIZADO DINÁMICO ---
+        function render() {
+            if (state.mode === 'author') {
+                els.setupPanel.classList.remove('hidden');
+                document.getElementById('setup-actions').classList.remove('hidden');
+                els.restartBtn.classList.add('hidden');
+                
+                els.conceptBankList.innerHTML = '';
+                state.conceptBank.forEach((c, i) => {
+                    const btn = document.createElement('button');
+                    btn.className = `px-3 py-1.5 rounded-xl text-[11px] font-bold border-2 transition-all ${state.selectedIdx === i ? 'bg-indigo-600 text-white border-indigo-600 shadow-lg' : 'bg-slate-50 border-slate-100 text-slate-600 hover:border-slate-200'}`;
+                    btn.innerText = c;
+                    btn.onclick = () => { state.selectedIdx = i; render(); };
+                    els.conceptBankList.appendChild(btn);
+                });
+
+                els.placedLabelsList.innerHTML = '';
+                state.labels.slice().reverse().forEach(l => {
+                    const div = document.createElement('div');
+                    div.className = 'flex items-center justify-between p-2.5 bg-white border border-slate-100 rounded-xl text-[11px] shadow-sm';
+                    div.innerHTML = `<span class="font-bold text-slate-700 truncate mr-2">${l.text}</span> <button onclick="removePoint(${l.id})" class="text-red-400 hover:text-red-600 transition-colors font-black shrink-0">× Eliminar</button>`;
+                    els.placedLabelsList.appendChild(div);
+                });
+            } else {
+                els.setupPanel.classList.add('hidden');
+                document.getElementById('setup-actions').classList.add('hidden');
+                els.playPanel.classList.remove('hidden');
+                els.gameHud.classList.remove('hidden');
+                els.restartBtn.classList.remove('hidden');
+                document.getElementById('header-title').innerText = "Actividad Educativa";
+                document.getElementById('sidebar-header').className = "p-5 bg-indigo-700 text-white shadow-lg transition-all";
+
+                els.draggableItems.innerHTML = '';
+                state.labels.filter(l => !l.placed).sort(() => Math.random() - 0.5).forEach(l => {
+                    const drag = document.createElement('div');
+                    drag.className = 'px-4 py-2.5 bg-white border-2 border-indigo-100 text-indigo-700 rounded-xl cursor-grab font-black text-[11px] uppercase shadow-sm active:scale-95 transition-transform';
+                    drag.innerText = l.text;
+                    drag.draggable = true;
+                    drag.ondragstart = (e) => { e.dataTransfer.setData('text/plain', l.text); };
+                    els.draggableItems.appendChild(drag);
+                });
+
+                els.totalVal.innerText = state.labels.length;
+                els.scoreVal.innerText = state.score;
+                const p = Math.round((state.score / state.labels.length) * 100) || 0;
+                els.progressFill.style.width = `${p}%`;
+                els.progressVal.innerText = `${p}%`;
+            }
+
+            els.dropLayer.innerHTML = '';
+            state.labels.forEach(l => {
+                const point = document.createElement('div');
+                point.style.left = `${l.x}%`; point.style.top = `${l.y}%`;
+                point.className = 'absolute -translate-x-1/2 -translate-y-1/2';
+                
+                if (state.mode === 'author') {
+                    point.innerHTML = `<div class="w-3.5 h-3.5 bg-slate-800 border-2 border-white rounded-full shadow-lg"></div>`;
+                } else {
+                    if (l.placed) {
+                        point.innerHTML = `<div class="flex flex-col items-center success-pop"><div class="w-7 h-7 bg-green-500 border-2 border-white rounded-full flex items-center justify-center text-white shadow-lg"><i data-lucide="check" class="w-4 h-4"></i></div><div class="mt-1 px-2 py-0.5 bg-green-600 text-white text-[8px] rounded font-black uppercase tracking-tighter shadow-md whitespace-nowrap">${l.text}</div></div>`;
+                    } else {
+                        const zone = document.createElement('div');
+                        zone.className = 'w-10 h-10 bg-white/30 border-2 border-dashed border-indigo-400 rounded-full pulse-animation transition-all cursor-default';
+                        zone.ondragover = (e) => { e.preventDefault(); zone.classList.add('drop-zone-active'); };
+                        zone.ondragleave = () => zone.classList.remove('drop-zone-active');
+                        zone.ondrop = (e) => onDrop(e, l);
+                        point.appendChild(zone);
+                    }
+                }
+                els.dropLayer.appendChild(point);
+            });
+            lucide.createIcons();
+        }
+
+        window.removePoint = (id) => { state.labels = state.labels.filter(p => p.id !== id); render(); };
+        els.restartBtn.onclick = () => { state.score = 0; state.labels.forEach(l => l.placed = false); render(); };
+        els.finalRestartBtn.onclick = () => { els.modalSuccess.classList.add('hidden'); state.score = 0; state.labels.forEach(l => l.placed = false); render(); };
+
+    </script>
+</body>
+</html>
